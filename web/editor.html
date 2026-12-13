@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>服务器盘活 · 看板管理</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e7edf5;color:#173452;font:14px/1.5 "Microsoft YaHei",sans-serif}
+button,select,input{font:inherit;color:inherit;border:1px solid #d3deeb;background:white;border-radius:7px;padding:8px 11px;min-width:0}
+button,summary,select{cursor:pointer}
+button:hover{background:#eaf2ff}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:#195bc6;color:white;border-color:#195bc6}
+button.primary:hover{background:#134aa5}
+a{color:#195bc6;text-decoration:none}
+header,.actions,nav,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header{background:white;border-bottom:1px solid #dce5f0;justify-content:space-between;padding:13px 22px}
+h1,h2,h3{margin:0;font-size:18px}
+h1{border-left:5px solid #195bc6;padding-left:12px}
+h2{font-size:16px}h3{font-size:14px;margin:18px 0 9px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 344px;height:calc(100dvh - 66px)}
+#workspace{min-width:0;display:flex;align-items:center;justify-content:center;padding:20px}
+#stage{width:min(100%,calc((100dvh - 114px)*16/9));aspect-ratio:16/9;box-shadow:0 10px 35px #19365421;background:white}
+iframe{display:block;width:100%;height:100%;border:0}
+#stage:fullscreen{width:100%;height:100%;background:#112e50}
+aside{overflow:auto;background:#fff;padding:20px;border-left:1px solid #d5deeb}
+nav{border-bottom:1px solid #e4eaf3;margin:12px 0;gap:0}
+nav button{flex:1;border:none;border-bottom:3px solid transparent;border-radius:0}
+nav button.active{border-color:#195bc6;color:#195bc6;font-weight:bold}
+label{display:block;color:#48627f;font-size:13px;margin:9px 0}
+select,input:not([type=checkbox]){display:block;width:100%;margin-top:5px}
+input[type=checkbox]{accent-color:#195bc6}
+small,p{color:#627790;font-size:13px}
+#status{color:#a04514;overflow-wrap:anywhere}
+.row>*{flex:1}
+#layers{display:grid;gap:4px}
+#layers>div{display:flex;align-items:center;border:1px solid transparent;border-radius:7px;padding:0 6px}
+#layers .selected{background:#eaf2ff;border-color:#b5cff6}
+#layers button{text-align:left;flex:1;border:0;padding:7px;background:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#layers button:hover{color:#1857bc}
+#groupOptions{margin:12px 0;background:#f0f5fc;padding:12px;border-radius:9px}
+#groupOptions h3{margin:0}
+#groupOptions button{padding:6px}
+#groupOptions small{display:block;margin-top:8px}
+#choices details{margin-top:6px;background:white;border-radius:6px;padding:7px}
+#choices summary{font-weight:600}
+#choices .list{max-height:156px;overflow:auto}
+#choices label{display:flex;gap:5px;align-items:center;overflow-wrap:anywhere;margin:4px 0}
+#choices button{border:none;color:#195bc6;font-size:13px}
+#applyChoices{width:100%;margin-top:8px}
+#cloudOrder{margin:12px 0;padding:10px;background:#f0f5fc;border-radius:8px}
+#cloudOrder summary{font-weight:bold}
+#cloudOrder .list{max-height:240px;overflow:auto;margin:8px 0}
+.sortable{display:flex;align-items:center;gap:4px;cursor:grab;border-bottom:1px solid #e4ebf4;padding:3px;background:white}
+.sortable:before{content:"⠿";color:#7891ac}
+.sortable>span,.sortable>label{flex:1;min-width:0;overflow-wrap:anywhere}
+.sortable button,#groupOptions .sortable button{padding:2px 7px!important;color:#1558ad;border:1px solid #e1e8f1}
+.sortable.dragging{opacity:.5}
+.sortable.over{box-shadow:inset 0 2px #195bc6}
+#cloudOrder .sortable:nth-child(6){border-top:3px solid #9caec5}
+#filters{display:grid;grid-template-columns:1fr 1fr;gap:0 9px}
+#filters label{min-width:0}
+#reset{grid-column:span 2}
+#source{margin:14px 0}
+#source button{display:block;margin-top:8px}
+#importer{border-top:1px solid #e4eaf3;margin-top:18px}
+dialog{border:none;border-radius:16px;color:inherit;width:min(1400px,94vw);max-height:88vh}
+dialog::backdrop{background:#0d254666}
+dialog header{position:sticky;top:-16px;z-index:2}
+section{padding:18px 10px;border-bottom:1px solid #e3eaf3}
+summary{font-weight:bold;padding:10px}
+.scroll{overflow:auto;max-height:46vh}
+table{border-collapse:collapse;white-space:nowrap;width:100%}
+th,td{padding:9px;text-align:left;border-bottom:1px solid #e4ebf4}
+th{background:#eff4fb;position:sticky;top:0}
+.clouds{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.cloud{min-width:0}
+@media(max-width:900px){main{display:block;height:auto}#workspace{padding:10px}#stage{width:100%}aside{overflow:visible}header{padding:10px}}
+</style>
+<header>
+  <h1>服务器盘活</h1>
+  <div class="actions">
+    <button id="inspect">数据明细</button>
+    <button id="present">全屏汇报</button>
+    <button class="primary" id="download">下载 PNG · 4K</button>
+  </div>
+</header>
+<main>
+  <div id="workspace"><div id="stage"><iframe title="预占管道分析 · 16:9" id="canvas"></iframe></div></div>
+  <aside>
+    <h2>看板管理</h2>
+    <nav><button class="active" data-tab="design">布局编辑</button><button data-tab="report">数据与筛选</button></nav>
+    <p id="status" role="status"></p>
+    <div id="design">
+      <div class="row"><button id="undo">撤销</button><button id="restore">恢复默认布局</button></div>
+      <p>拖动模块调整位置，拖动右下角等比缩放。双击模块可编辑标题。</p>
+      <details id="cloudOrder">
+        <summary>云业务展示顺序</summary>
+        <select id="orderTarget" aria-label="排序区域"><option value="stock">当前预占和下方表格</option><option value="in">新增预占</option></select>
+        <small>拖动或点击箭头排序。公有云国内、海外保留席位，另取靠前的三个业务。</small>
+        <div class="list" id="cloudList"></div>
+        <div class="row"><button class="primary" id="applyOrder">应用排序</button><button id="defaultOrder">默认顺序</button></div>
+      </details>
+      <label>云业务表格设置<select id="chooseCloud"></select></label>
+      <div id="groupOptions" hidden>
+        <h3>明细筛选与排序</h3>
+        <small>展开后拖动或点击箭头，按代次、服务、Flavor 逐级排序。</small>
+        <div id="choices"></div>
+        <button id="applyChoices" class="primary">应用勾选与排序</button>
+        <small>未勾选及其他页的资源归入“其他”。总计按当前业务去重。</small>
+        <label>汇总层级<select id="depth">
+          <option value="0">自动 · 优先展示完整数据</option>
+          <option value="1">代次</option>
+          <option value="2">代次 → 服务</option>
+          <option value="3">代次 → 服务 → Flavor</option>
+        </select></label>
+        <div class="row">
+          <label>每页行数<input id="limit" type="number" min="1" max="10" value="10"></label>
+          <label>分页顺序<select id="sort"><option value="group">按分组</option><option value="quantity">数量优先</option></select></label>
+        </div>
+        <div class="row"><button id="prevPage">上一页</button><span id="pageNumber"></span><button id="nextPage">下一页</button></div>
+        <small id="groupStatus"></small>
+      </div>
+      <div id="properties">
+        <label>模块标题<input id="title" maxlength="40"></label>
+        <div class="row">
+          <label>横向位置<input type="number" id="left" min="0" max="1920"></label>
+          <label>纵向位置<input type="number" id="top" min="0" max="1080"></label>
+          <label>缩放 %<input type="number" id="zoom" min="25" max="300"></label>
+        </div>
+        <div class="row"><button id="front">置于顶层</button><button id="resetItem">重置模块</button></div>
+      </div>
+      <h3>显示模块</h3><div id="layers"></div>
+      <p id="saved">布局自动保存在当前浏览器。</p>
+    </div>
+    <div id="report" hidden><!--REPORT--></div>
+    <form id="importer" hidden>
+      <h3>导入数据</h3>
+      <label>首张工作表 · 18 列<input type="file" id="file" accept=".xlsx,.csv" required></label>
+      <div class="actions"><button class="primary" value="save">另存为新工作簿</button><button value="temporary">临时分析</button></div>
+      <p><a href="/sample.xlsx">Excel 模板</a>　<a href="/snapshot.csv">CSV 模板</a>　<a href="/">历史流水</a></p>
+    </form>
+  </aside>
+</main>
+<dialog id="modal"><header><h2>数据明细</h2><button id="close">关闭</button></header><div id="tables"></div></dialog>
+<script src="/editor.js"></script>
+</html>
