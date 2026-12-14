@@ -38,6 +38,9 @@ small,p{color:#627790;font-size:13px}
 #layers .selected{background:#eaf2ff;border-color:#b5cff6}
 #layers button{text-align:left;flex:1;border:0;padding:7px;background:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #layers button:hover{color:#1857bc}
+#layers .submodule{margin-left:21px;border-left:2px solid #dce6f3;font-size:13px}
+#layers .submodule.selected{border-left-color:#195bc6}
+#componentName{color:#195bc6;margin-top:12px;font-weight:bold}
 #groupOptions{margin:12px 0;background:#f0f5fc;padding:12px;border-radius:9px}
 #groupOptions h3{margin:0}
 #groupOptions button{padding:6px}
@@ -76,24 +79,121 @@ th{background:#eff4fb;position:sticky;top:0}
 .clouds{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
 .cloud{min-width:0}
 @media(max-width:900px){main{display:block;height:auto}#workspace{padding:10px}#stage{width:100%}aside{overflow:visible}header{padding:10px}}
+body.drilling>main,body.drilling>header{display:none}
+#detailPage{max-width:1800px;margin:auto;padding:22px}
+#detailPage header{border-radius:14px;gap:16px}
+#detailPage h1{margin:16px 0;overflow-wrap:anywhere}
+#detailPage section{background:white;border:0;border-radius:14px;padding:16px}
+#detailPage .scroll{max-height:calc(100dvh - 375px);min-height:180px}
+#detailPage .row{margin-bottom:14px}
+#detailPage .row span{flex:2;text-align:right}
+#detailPage td{max-width:420px;white-space:normal;min-width:126px;overflow-wrap:anywhere}
+#detailPage tr:hover{background:#eff6ff}
+#detailPage th{z-index:1}
+#detailPage tr>*:first-child{position:sticky;left:0;background:#f1f6fb;min-width:155px}
+#detailPage th:first-child{z-index:2}
+#detailPage footer{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:14px}
+#detailPage #matchCount{color:#195bc6;font-size:16px}
+#detailGroup{width:auto;max-width:100%;margin:0 0 0 auto}
+#detailPage .actions{margin-bottom:12px}
+#detailPage .pivot tbody tr>*:first-child{position:static;background:white}
+#detailPage .pivot tbody tr:hover td:not([rowspan]){background:#eff6ff}
+#detailPage .pivot td{vertical-align:middle}
+#detailPage .pivot tr>*:last-child{text-align:right;font-weight:bold;color:#195bc6}
+#detailPage .pivot tfoot td{position:sticky;bottom:0;background:#eaf2ff;font-weight:bold}
+#detailPage .pivot td[rowspan]{background:#f4f8fe;border-right:1px solid #e0e9f3}
+#detailPage .pivot td button{width:100%;padding:0;border:0;background:none;text-align:inherit;font:inherit;color:#195bc6;overflow-wrap:anywhere}
+#detailPage .pivot td button:hover{text-decoration:underline}
+#detailPage [hidden]{display:none}
+#management{display:grid;grid-template-columns:repeat(3,1fr)}
+#management button{padding:8px 2px;font-size:13px}
+aside [hidden],dialog [hidden]{display:none!important}
+aside[data-section=report] #filters,aside[data-section=filters] #source{display:none}
+#operations{width:min(1250px,95vw);padding:22px;background:#f5f8fc}
+#operations h2{font-size:21px}
+#opTabs{margin:16px 0}
+#opSummary{background:#112e50;color:white;border-radius:12px;padding:16px 20px;font-size:16px}
+#opTable{background:white;border-radius:10px;max-height:47vh}
+#opTable td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+#opTable th:not(:first-child){text-align:right}
+#opTable tr:hover{background:#f1f7ff}
+.textLink{color:#195bc6;border:0;background:none;padding:1px;font-weight:600}
+.textLink:hover{text-decoration:underline}
+#opTable .increase{color:#bc4638}#opTable .decrease{color:#00796c}
+#opTrend{width:100%;height:125px;background:white;border-radius:10px}
+#toolPanel{padding:10px;background:#f1f6fb;border-radius:10px;margin:8px 0}
+#toolPanel label,#features label{display:flex;align-items:center;gap:6px}
+#toolPanel input[type=number]{width:84px;margin:0}
+#toolPanel select{max-width:270px;margin:0}
+#detailPage th button{color:inherit}
+#detailPage .custom td{max-width:none;white-space:normal}
+#crumbs{margin-bottom:8px}
+#opTabs .active{background:#195bc6;color:white}
+#templates button{margin:4px 0}
+#opStatus{color:#a04514}
+#detailPage .row span{flex:1}
+#detailPage #detailScope{max-width:45%}
+#detailPage .scroll{max-height:calc(100dvh - 405px)}
+body:not(.editing) main{grid-template-columns:minmax(0,1fr)}
+body:not(.editing):not(.filtering) aside,body.editing #toggleFilters,
+body:not(.editing) #management [data-tab]:not([data-tab=filters]){display:none}
+body.filtering #management{grid-template-columns:1fr 1fr}
+body.editing #editMode,body.filtering #toggleFilters{background:#eaf2ff;color:#174daa;border-color:#87ade8}
+body>header h1 small{margin-left:10px;font-weight:400}
+@media(min-width:901px){body.filtering main{grid-template-columns:minmax(0,1fr) 344px}}
+@media(max-width:1080px){body>header{gap:5px}body>header button{padding:7px}}
 </style>
-<header>
-  <h1>服务器盘活</h1>
-  <div class="actions">
-    <button id="inspect">数据明细</button>
-    <button id="present">全屏汇报</button>
-    <button class="primary" id="download">下载 PNG · 4K</button>
+<link rel="stylesheet" href="/desk.css">
+<header id="appBar">
+  <button id="brand" aria-label="服务器盘活首页"><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true">
+    <rect width="32" height="32" rx="8" fill="#195bc6"/><path d="M6 10 16 5 26 10 16 15Z" fill="white"/>
+    <path d="m6 15 10 5 10-5M6 21l10 5 10-5" fill="none" stroke="#aee9ff" stroke-width="2.5" stroke-linejoin="round"/></svg>服务器盘活</button>
+  <div id="primaryNav" role="navigation" aria-label="主导航">
+    <button id="boardHome" class="current">汇报看板</button>
+    <button data-menu="analytics">运营分析</button>
+    <button data-menu="resources">资源明细</button>
+    <button data-menu="tracking">盘活跟进<span id="lateCount" hidden></span></button>
+    <button data-menu="data">数据管理</button>
+  </div>
+  <div id="userArea">
+    <button data-menu="settings" aria-label="系统设置" title="系统设置" data-icon="gear"></button>
+    <button id="profile" data-menu="account" aria-label="当前账号"><span id="avatar">本</span><span id="userName">本机</span></button>
   </div>
 </header>
+<div id="boardBar">
+  <div id="sourceInfo">
+    <button id="sourceState"></button><button id="periodInfo"></button>
+    <button id="rowInfo"></button><button id="issueInfo"></button>
+  </div>
+  <div id="editActions">
+    <strong id="modeLabel">只读</strong><button id="undoNav" data-icon="undo">撤销</button>
+    <button id="redoNav" data-icon="redo">重做</button><button id="checkNav">检查排版</button>
+    <button id="cancelNav">取消编辑</button>
+  </div>
+  <div id="boardActions">
+    <button id="toggleFilters" data-icon="filter" aria-expanded="false">筛选</button>
+    <button id="editMode" data-icon="edit" aria-pressed="false">编辑</button>
+    <button id="present" data-icon="expand">全屏</button>
+    <button id="exportMenu" data-menu="export" data-icon="download" class="primary">导出</button>
+  </div>
+</div>
+<div id="navPopup" hidden></div>
 <main>
   <div id="workspace"><div id="stage"><iframe title="预占管道分析 · 16:9" id="canvas"></iframe></div></div>
   <aside>
-    <h2>看板管理</h2>
-    <nav><button class="active" data-tab="design">布局编辑</button><button data-tab="report">数据与筛选</button></nav>
+    <h2 id="panelHeading">查看选项</h2>
+    <nav id="management"><button data-tab="report">数据管理</button><button data-tab="filters">业务筛选</button>
+      <button data-tab="display">展示配置</button><button class="active" data-tab="design">布局设计</button>
+      <button data-tab="templates">模板管理</button><button id="validation">数据校验</button></nav>
     <p id="status" role="status"></p>
+    <button id="errorExport" hidden>导出导入错误清单</button>
     <div id="design">
+      <div id="studioTools"></div>
       <div class="row"><button id="undo">撤销</button><button id="restore">恢复默认布局</button></div>
-      <p>拖动模块调整位置，拖动右下角等比缩放。双击模块可编辑标题。</p>
+      <label>调整范围<select id="editLevel"><option value="group">整块移动</option><option value="part">独立调整子模块</option></select></label>
+      <p>单击分类或数量查看明细。拖动模块调整位置，拖动右下角缩放。选中整块后，可从下方列表选择子模块。</p>
+      <div id="displaySettings">
+      <div id="features"></div>
       <details id="cloudOrder">
         <summary>云业务展示顺序</summary>
         <select id="orderTarget" aria-label="排序区域"><option value="stock">当前预占和下方表格</option><option value="in">新增预占</option></select>
@@ -121,8 +221,12 @@ th{background:#eff4fb;position:sticky;top:0}
         <div class="row"><button id="prevPage">上一页</button><span id="pageNumber"></span><button id="nextPage">下一页</button></div>
         <small id="groupStatus"></small>
       </div>
+      </div>
       <div id="properties">
-        <label>模块标题<input id="title" maxlength="40"></label>
+        <div id="componentName"></div>
+        <label id="titleField">模块标题<input id="title" maxlength="40"></label>
+        <div class="row"><label>文字字号<input type="number" id="fontSize" min="12" max="120"></label>
+        <label>文字颜色<input type="color" id="fontColor"></label></div>
         <div class="row">
           <label>横向位置<input type="number" id="left" min="0" max="1920"></label>
           <label>纵向位置<input type="number" id="top" min="0" max="1080"></label>
@@ -133,6 +237,15 @@ th{background:#eff4fb;position:sticky;top:0}
       <h3>显示模块</h3><div id="layers"></div>
       <p id="saved">布局自动保存在当前浏览器。</p>
     </div>
+    <div id="templates" hidden>
+      <label>模板名称<input id="templateName" maxlength="48" placeholder="例如 领导汇报版"></label>
+      <button id="saveTemplate" class="primary">保存当前配置</button>
+      <label>已保存模板<select id="templateList"></select></label>
+      <div class="actions"><button id="loadTemplate">应用模板</button><button id="exportTemplate">导出 JSON</button></div>
+      <label>导入模板<input id="importTemplate" type="file" accept=".json"></label>
+      <button id="defaultTemplate">恢复默认配置</button>
+      <p>模板包含布局、展示配置和筛选条件。应用时保留当前工作簿。</p>
+    </div>
     <div id="report" hidden><!--REPORT--></div>
     <form id="importer" hidden>
       <h3>导入数据</h3>
@@ -142,6 +255,46 @@ th{background:#eff4fb;position:sticky;top:0}
     </form>
   </aside>
 </main>
-<dialog id="modal"><header><h2>数据明细</h2><button id="close">关闭</button></header><div id="tables"></div></dialog>
+<dialog id="operations">
+  <header><h2>运营分析</h2><div class="actions"><button id="opExport">导出本表</button><button class="primary" id="opAll">导出完整报告</button><button id="opClose">关闭</button></div></header>
+  <p id="opSummary"></p><div class="actions" id="opTabs"></div>
+  <div id="archive" hidden><div class="actions"><button id="savePeriod">归档本期</button><span>按当前筛选和单位保存到此浏览器，同日更新。示例与正式数据分开保存。</span></div>
+  <svg id="opTrend" viewBox="0 0 960 125"></svg></div>
+  <p id="opNote"></p><div id="opTable" class="scroll"></div><p id="opStatus" role="status"></p>
+</dialog>
+<dialog id="modal"><header><h2>对比汇总</h2><div class="actions"><button id="compareExcel">导出对比 Excel</button><button id="close">关闭</button></div></header><div id="tables"></div></dialog>
+<dialog id="orderDialog"><header><h2 id="orderName"></h2><div class="actions"><button id="orderDownload">导出整单 Excel</button><button onclick="this.closest('dialog').close()">关闭</button></div></header><div id="orderRows" class="scroll"></div></dialog>
+<div id="detailPage" hidden>
+  <header><button id="backBoard">← 返回看板</button><span id="detailScope"></span>
+    <div class="actions"><button id="bundle">导出汇总、透视及明细</button><button class="primary" id="exportRows">导出 Excel</button></div></header>
+  <h1 id="detailTitle"></h1>
+  <div class="actions" id="crumbs"></div>
+  <div id="quickQuery"></div>
+  <section>
+    <div class="actions" id="viewOptions"><button id="rawView">数据明细</button><button id="pivotView">完整透视</button>
+      <small id="pivotHint" hidden>点击分类或数量查看并导出对应明细</small>
+      <select id="detailGroup" aria-label="切换明细分类"></select></div>
+    <div class="row"><input id="findRow" type="search" placeholder="搜索 SN、预占 ID、项目、申请人等" aria-label="搜索明细">
+      <button id="configureDetails">筛选与列设置</button><span id="matchCount"></span></div>
+    <div id="toolPanel" hidden></div>
+    <small id="conditionText"></small>
+    <div class="scroll" id="detailScroll"><table><thead id="detailHead"></thead><tbody id="detailBody"></tbody><tfoot id="detailFoot"></tfoot></table>
+      <p id="emptyRows" hidden>没有匹配的记录</p></div>
+    <footer><span id="exportMessage" role="status"></span><button id="prevRows">上一页</button>
+      <span id="detailPageNumber"></span><button id="nextRows">下一页</button></footer>
+  </section>
+</div>
+<dialog id="desk">
+  <header><h2 id="deskHeading">运营分析</h2><span id="deskStatus" role="status"></span>
+  <div class="actions"><button id="deskDownload" class="primary">导出本页 Excel</button><button id="deskClose">返回看板</button></div></header>
+  <div id="deskMenu"></div><div id="deskContent"></div>
+</dialog>
+<script src="/detail-tools.js"></script>
+<script src="/drilldown.js"></script>
+<script src="/operations.js"></script>
+<script src="/insights.js"></script>
+<script src="/studio.js"></script>
+<script src="/desk.js"></script>
+<script src="/navigation.js"></script>
 <script src="/editor.js"></script>
 </html>

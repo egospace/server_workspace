@@ -13,24 +13,59 @@ let handle;
 let dataset = null;
 let sequence = 0;
 let busy = false;
+let editing = false;
+function canEdit() {
+    return editing && !document.fullscreenElement;
+}
 try {
     layout = JSON.parse(localStorage.getItem(storageKey)) || {};
 } catch {
     $("saved").textContent = "浏览器存储不可用，本次编辑仅在当前页面生效。";
 }
 
+const aside=document.querySelector("aside");
+aside.append($("displaySettings"));
 function tab(id) {
+    if (!editing && id!=="filters") return;
+    aside.dataset.section=id;
     $("design").hidden = id !== "design";
-    report.hidden = $("importer").hidden = id !== "report";
-    document.querySelectorAll("nav button").forEach(button => {
+    $("displaySettings").hidden=id!=="display";
+    $("templates").hidden=id!=="templates";
+    report.hidden = !["report","filters"].includes(id);
+    $("importer").hidden = id !== "report";
+    document.querySelectorAll("[data-tab]").forEach(button => {
         button.classList.toggle("active", button.dataset.tab === id);
     });
 }
-document.querySelectorAll("nav button").forEach(button => {
+function showFilters(open) {
+    document.body.classList.toggle("filtering",open);
+    $("toggleFilters").setAttribute("aria-expanded",String(open));
+    $("toggleFilters").lastChild.textContent=open?"收起筛选":"筛选";
+    if (open) tab("filters");
+}
+function setEditing(value) {
+    if(value && snapshot?.ops.context.role==="只读")return;
+    if(value && !editing)studio.begin();
+    if(!value && editing)studio.finish();
+    editing=value;
+    showFilters(false);
+    document.body.classList.toggle("editing",value);
+    $("editMode").lastChild.textContent=value?"完成编辑":"编辑";
+    $("editMode").setAttribute("aria-pressed",String(value));
+    $("modeLabel").textContent=value?"编辑中 · 自动保存":"只读";
+    $("panelHeading").textContent=value?"看板管理":"查看选项";
+    tab(value?"design":"filters");
+    if (svg) update();
+}
+$("toggleFilters").onclick=()=>showFilters(!document.body.classList.contains("filtering"));
+$("editMode").onclick=()=>setEditing(!editing);
+setEditing(false);
+document.querySelectorAll("[data-tab]").forEach(button => {
     button.onclick = () => tab(button.dataset.tab);
 });
 
 function remember() {
+    studio.resetRedo();
     historyStack.push(JSON.stringify(layout));
     if (historyStack.length > 50) historyStack.shift();
 }
@@ -45,6 +80,18 @@ function save() {
 function current() {
     return items.find(item => item.key === selected);
 }
+function rootOf(item) {
+    return item?.parent || item;
+}
+function hit(target) {
+    const part=$("editLevel").value==="part" && target.closest("[data-part]");
+    const node=part || target.closest("[data-key]");
+    return items.find(item=>item.node===node);
+}
+$("editLevel").onchange=()=>{
+    if ($("editLevel").value==="group") selected=rootOf(current())?.key || "";
+    update();
+};
 function tableSettings() {
     const options = {};
     if (layout.cloudOrder) options.__sort = layout.cloudOrder;
@@ -213,9 +260,10 @@ function showTableControls() {
     const level = ["", "代次", "服务", "Flavor"][data.depth];
     $("groupStatus").textContent = "共 "+data.full+" 组明细，当前展示到 "+level+"，共 "+data.count+" 组。";
 }
-$("chooseCloud").onchange = event => choose(items.find(item => item.key===event.target.value));
+$("chooseCloud").onchange = event => {selected=event.target.value; update();};
 function configureTable(offset, include = layout[selected]?.table?.include, order = layout[selected]?.table?.order) {
     const item = current();
+    if(studio.locked(item)){$("status").textContent="模块已锁定，请在布局设计中解锁。";showTableControls();return;}
     if (!item?.node.dataset.depth) return;
     const limit = Math.max(1, Math.min(10, Math.floor($("limit").valueAsNumber || 10)));
     const page = offset ? Number(item.node.dataset.page)+offset : 1;
@@ -228,18 +276,34 @@ $("prevPage").onclick = () => configureTable(-1);
 $("nextPage").onclick = () => configureTable(1);
 function bounds(item) {
     const state = layout[item.key] || {};
-    const scale = Math.max(.25, Math.min(state.scale ?? 1, 3, 1920/item.w, 1080/item.h));
-    const x = Math.min(Math.max(0, state.x ?? item.x), 1920-item.w*scale);
-    const y = Math.min(Math.max(0, state.y ?? item.y), 1080-item.h*scale);
+    const parent=item.parent;
+    const base=parent?bounds(parent):{x:0,y:0,scale:1};
+    const left=parent?parent.x-base.x/base.scale:0;
+    const top=parent?parent.y-base.y/base.scale:0;
+    const width=1920/base.scale, height=1080/base.scale;
+    const scale = Math.max(.25, Math.min(state.scale ?? 1, 3, width/item.w, height/item.h));
+    const x = Math.min(Math.max(left, state.x ?? item.x), left+width-item.w*scale);
+    const y = Math.min(Math.max(top, state.y ?? item.y), top+height-item.h*scale);
     return {x, y, scale};
+}
+function canvasBox(item) {
+    const local=bounds(item);
+    if (!item.parent) return local;
+    const base=bounds(item.parent);
+    return {x:base.x+(local.x-item.parent.x)*base.scale,
+        y:base.y+(local.y-item.parent.y)*base.scale,scale:local.scale*base.scale};
 }
 function apply(item) {
     const state = layout[item.key] || {};
     const {x,y,scale} = bounds(item);
     item.node.setAttribute("transform", "translate("+x+" "+y+") scale("+scale+") translate("+(-item.x)+" "+(-item.y)+")");
     item.node.style.display = state.hidden ? "none" : "";
+    if (!item.parent) return;
     const title = item.title;
-    title.textContent = state.title || item.original;
+    const style=item.primary ? layout[item.parent.key] || {} : state;
+    title.setAttribute("fill",style.color || item.color);
+    title.setAttribute("font-size",style.fontSize || item.fontSize);
+    title.textContent = item.editable && style.title || item.original;
     title.removeAttribute("textLength");
     if (!state.hidden && Number(title.dataset.width) && title.getComputedTextLength() > Number(title.dataset.width)) {
         title.setAttribute("textLength", title.dataset.width);
@@ -248,15 +312,17 @@ function apply(item) {
 }
 function positionControls() {
     const item = current();
-    const show = item && !layout[item.key]?.hidden && !document.fullscreenElement;
+    const show = canEdit() && item && !studio.locked(item) && !layout[item.key]?.hidden && !layout[rootOf(item).key]?.hidden
+        && item.node.closest('[data-feature]')?.style.display!=="none";
     $("properties").hidden = !item;
     if (!svg) return;
+    frame.contentDocument.body.classList.toggle("editable",canEdit());
     outline.style.display = handle.style.display = show ? "" : "none";
     if (!item) return;
-    const {x,y,scale} = bounds(item);
+    const {x,y,scale} = canvasBox(item);
     $("left").value = Math.round(x);
     $("top").value = Math.round(y);
-    $("zoom").value = Math.round(scale*100);
+    $("zoom").value = Math.round(bounds(item).scale*100);
     outline.setAttribute("x", x);
     outline.setAttribute("y", y);
     outline.setAttribute("width", item.w*scale);
@@ -265,6 +331,8 @@ function positionControls() {
     handle.setAttribute("cy", y+item.h*scale-8);
 }
 function update() {
+    studio.updateTools();
+    renderFeatures();
     showTableControls();
     $("layers").replaceChildren();
     $("undo").disabled = !historyStack.length;
@@ -272,59 +340,83 @@ function update() {
         $("properties").hidden = true;
         return;
     }
-    const ordered = [...items].sort((a,b) => (layout[a.key]?.z || 0)-(layout[b.key]?.z || 0));
+    const ordered = items.filter(i=>!i.parent).sort((a,b) => (layout[a.key]?.z || 0)-(layout[b.key]?.z || 0));
     for (const item of ordered) {
         svg.insertBefore(item.node, outline);
         apply(item);
+        for(const child of item.children.slice().sort((a,b)=>(layout[a.key]?.z||0)-(layout[b.key]?.z||0))){
+            child.node.parentNode.append(child.node);
+            apply(child);
+        }
     }
     for (const item of items) {
+        if(item.parent && item.parent!==rootOf(current()))continue;
+        if(item.node.closest("[data-feature]")?.style.display==="none")continue;
         const row = document.createElement("div");
+        row.classList.toggle("submodule",!!item.parent);
         row.classList.toggle("selected", item.key === selected);
         const check = document.createElement("input");
         check.type = "checkbox";
         check.checked = !layout[item.key]?.hidden;
+        check.disabled=!!studio.locked(item);
         check.setAttribute("aria-label", "显示"+item.node.dataset.name);
         check.onchange = () => change(item, {hidden:!check.checked});
         const button = document.createElement("button");
         button.textContent = layout[item.key]?.title || item.node.dataset.name;
-        button.onclick = () => choose(item);
+        button.onclick = () => {
+            $("editLevel").value=item.parent?"part":"group";
+            choose(item);
+        };
         row.append(check,button);
         $("layers").append(row);
     }
-    if (current()) $("title").value = layout[selected]?.title || current().original;
+    if (current()) {
+        const item=current(),style=layout[item.primary?item.parent.key:item.key] || {};
+        $("componentName").textContent=(item.parent?item.parent.node.dataset.name+" / ":"")+item.node.dataset.name;
+        $("titleField").hidden=!item.editable;
+        $("title").value = style.title || item.original;
+        $("fontSize").value=style.fontSize || item.fontSize;
+        $("fontColor").value=style.color || item.color;
+    }
     positionControls();
 }
 function choose(item) {
+    if (!canEdit()) return;
     selected = item?.key || "";
-    if (item) tab("design");
+    if (item && !(aside.dataset.section==="display" && item.node.dataset.depth)) tab("design");
     update();
 }
 function change(item, patch) {
-    if (!item) return;
+    if (!item || !canEdit() || studio.locked(item)) return;
     remember();
     layout[item.key] = {...layout[item.key], ...patch};
     update();
     save();
 }
-$("title").onchange = event => change(current(), {title:event.target.value.trim()});
+function styleTarget(){return current()?.primary?current().parent:current();}
+$("title").onchange = event => change(styleTarget(), {title:event.target.value.trim()});
+$("fontColor").onchange=e=>change(styleTarget(),{color:e.target.value});
+$("fontSize").onchange=e=>change(styleTarget(),{fontSize:Math.max(12,Math.min(120,Number(e.target.value)))});
 for (const [id,prop] of [["left","x"],["top","y"],["zoom","scale"]]) {
     $(id).onchange = event => {
-        const value = event.target.valueAsNumber;
+        let value = event.target.valueAsNumber;
+        const parent=current()?.parent;
+        if(parent && prop!=="scale"){
+            const base=bounds(parent);
+            value=parent[prop]+(value-base[prop])/base.scale;
+        }
         if (Number.isFinite(value)) change(current(), {[prop]:id==="zoom"?value/100:value});
     };
 }
 $("front").onclick = () => change(current(), {z:Date.now()});
-$("undo").onclick = () => {
-    if (!historyStack.length) return;
-    const previous = tableSettings();
-    layout = JSON.parse(historyStack.pop());
-    update();
-    save();
-    if (previous!==tableSettings()) refresh();
-};
+$("undo").onclick = () => studio.replay(true);
 $("resetItem").onclick = () => {
     const reload = layout[selected]?.table;
     remember();
+    for(const child of current()?.children || [])delete layout[child.key];
+    if(current()?.primary && layout[current().parent.key]){
+        for(const prop of ["title","color","fontSize"])delete layout[current().parent.key][prop];
+    }
     delete layout[selected];
     update();
     save();
@@ -332,55 +424,89 @@ $("resetItem").onclick = () => {
 };
 $("restore").onclick = () => {
     const previous = tableSettings();
+    const copies=layout.copies;
     remember();
     layout = {};
-    update();
+    if(copies)mount();else update();
     save();
     if (previous!==tableSettings()) refresh();
 };
 function enableDrag() {
     let drag;
+    let pendingClick;
+    let pressedItem;
     function point(event) {
         return new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.getScreenCTM().inverse());
     }
     svg.onpointerdown = event => {
-        if (event.button !== 0 || document.fullscreenElement || drag) return;
+        if (event.button !== 0 || drag) return;
+        clearTimeout(pendingClick);
+        const code = event.target.closest("[data-drill]")?.dataset.drill;
+        if (!canEdit() && !code) return;
         const resizing = event.target === handle;
-        const item = resizing ? current() : items.find(entry => entry.node.contains(event.target));
-        if (!resizing) choose(item);
+        const item = resizing ? current() : hit(event.target);
+        pressedItem = item;
+        if (!resizing && !code) choose(item);
         if (!item) return;
         svg.setPointerCapture(event.pointerId);
-        drag = {item,resizing,origin:point(event),...bounds(item),moved:false};
+        drag = {item,code,resizing,origin:point(event),...bounds(item),moved:false};
     };
     svg.onpointermove = event => {
         if (!drag) return;
         const p = point(event);
-        const dx = p.x-drag.origin.x;
-        const dy = p.y-drag.origin.y;
+        const factor=drag.item.parent?bounds(drag.item.parent).scale:1;
+        const dx = (p.x-drag.origin.x)/factor;
+        const dy = (p.y-drag.origin.y)/factor;
         const {item,x,y,scale,resizing} = drag;
         if (!drag.moved) {
             if (Math.hypot(dx,dy)<4) return;
+            if (!canEdit() || studio.locked(item)) {
+                drag.code=null;
+                return;
+            }
+            if (drag.code) choose(item);
             remember();
             drag.moved = true;
         }
+        if (!canEdit()) return;
         const state = layout[item.key] ||= {};
         if (resizing) {
             const amount = (dx*item.w+dy*item.h)/(item.w**2+item.h**2);
-            state.scale = Math.min(scale+amount,(1920-x)/item.w,(1080-y)/item.h);
+            const pos=canvasBox(item);
+            state.scale = Math.min(scale+amount,(1920-pos.x)/factor/item.w,(1080-pos.y)/factor/item.h);
         } else {
             state.x = Math.round(x+dx);
             state.y = Math.round(y+dy);
+            studio.snap(item,state);
         }
         Object.assign(state,bounds(item));
         apply(item);
+        for(const child of item.children)apply(child);
         positionControls();
     };
+    svg.onpointerup = () => {
+        if (!drag?.code || drag.moved || busy) return;
+        const {code,item} = drag;
+        pendingClick = setTimeout(async () => {
+            if (busy || !item.node.isConnected) return;
+            if (document.fullscreenElement) await document.exitFullscreen();
+            drilldown.open(code);
+        }, 270);
+    };
     svg.onlostpointercapture = () => {
+        studio.clear();
         if (drag?.moved) save();
         drag = null;
     };
-    svg.ondblclick = () => {
-        if (current() && !document.fullscreenElement) $("title").select();
+    svg.ondblclick = event => {
+        clearTimeout(pendingClick);
+        if (!canEdit()) return;
+        const item = hit(event.target) || pressedItem;
+        if (item) {
+            choose(item);
+            tab("design");
+            $(item.editable?"title":"fontSize").select();
+        }
     };
 }
 function mount() {
@@ -391,11 +517,23 @@ function mount() {
     $("tables").replaceChildren($("records").content.cloneNode(true));
     items = [];
     if (svg) {
-        items = [...svg.querySelectorAll("g[data-key]")].map(node => {
+        function readItem(node,parent=null) {
             const [x,y,w,h] = node.dataset.box.split(" ").map(Number);
             const title = node.querySelector("text");
-            return {key:node.dataset.key,node,x,y,w,h,title,original:title.textContent};
-        });
+            const key=parent?"part:"+parent.key+":"+node.dataset.part:node.dataset.key;
+            const editable=(parent?node:node.querySelector("[data-part]")).dataset.editable==="1";
+            return {key,node,x,y,w,h,title,original:title.textContent,parent,children:[],editable,
+                primary:!!parent && parent.title===title,
+                color:title.getAttribute("fill"),fontSize:title.getAttribute("font-size")};
+        }
+        function register(node){
+            const item=readItem(node);
+            item.children=[...node.querySelectorAll("[data-part]")].map(n=>readItem(n,item));
+            items.push(item,...item.children);
+        }
+        svg.querySelectorAll("g[data-key]").forEach(register);
+        studio.copies();
+        svg.querySelectorAll('g[data-key^="copy-"]').forEach(register);
         function control(type,attrs) {
             const el = doc.createElementNS(svg.namespaceURI,type);
             el.setAttribute("data-control","true");
@@ -407,26 +545,37 @@ function mount() {
         handle = control("circle",{fill:"#195bc6",stroke:"white","stroke-width":3,r:13,cursor:"nwse-resize"});
         enableDrag();
     }
-    $("download").disabled = $("present").disabled = !svg;
+    drilldown.route();
+    refreshOperations();
+    desk.onReport();
+    $("present").disabled = !svg;
     update();
 }
+setupOperations();
+studio.initialize();
+desk.initialize();
+appNav.initialize();
 frame.onload = () => {
     mount();
+    appNav.route();
     const previous = new URLSearchParams(location.search).get("表格") || "{}";
     if (previous!==tableSettings()) refresh();
 };
-frame.srcdoc = '<!doctype html><html lang="zh"><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#edf2f8;font-family:sans-serif}svg{display:block;touch-action:none;user-select:none}g{cursor:move}p{padding:30px}</style><body></body></html>';
+frame.srcdoc = '<!doctype html><html lang="zh"><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#edf2f8;font-family:sans-serif}svg{display:block;user-select:none;cursor:default}.editable svg{touch-action:none}.editable g{cursor:move}svg [data-drill]{cursor:pointer}[data-drill]:hover{text-decoration:underline}p{padding:30px}</style><body></body></html>';
 $("present").onclick = async () => {
     try { await $("stage").requestFullscreen(); }
     catch { $("status").textContent = "浏览器未允许全屏。"; }
 };
-document.addEventListener("fullscreenchange",positionControls);
-$("download").onclick = async () => {
-    if (!svg || busy) return;
+document.addEventListener("fullscreenchange",()=>{
+    if (document.fullscreenElement && editing) setEditing(false);
+    positionControls();
+});
+async function boardImage(width=3840) {
+    if (!svg || busy) throw Error("请等看板加载完成后再导出");
     const copy = svg.cloneNode(true);
     copy.querySelectorAll("[data-control]").forEach(node=>node.remove());
-    copy.setAttribute("width","3840");
-    copy.setAttribute("height","2160");
+    copy.setAttribute("width",width);
+    copy.setAttribute("height",width*9/16);
     const source = new XMLSerializer().serializeToString(copy);
     const url = URL.createObjectURL(new Blob([source],{type:"image/svg+xml;charset=utf-8"}));
     try {
@@ -434,24 +583,17 @@ $("download").onclick = async () => {
         image.src = url;
         await image.decode();
         const canvas = document.createElement("canvas");
-        canvas.width=3840;
-        canvas.height=2160;
+        canvas.width=width;
+        canvas.height=width*9/16;
         canvas.getContext("2d").drawImage(image,0,0);
         const png = await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
         if (!png) throw Error("无法生成图片");
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(png);
-        link.download = "服务器盘活-预占分析.png";
-        link.click();
-        setTimeout(()=>URL.revokeObjectURL(link.href),60000);
-    } catch (error) {
-        $("status").textContent = "导出失败：" + error.message;
+        return png;
     } finally {
         URL.revokeObjectURL(url);
     }
 };
-$("inspect").onclick = () => $("modal").showModal();
-$("close").onclick = () => $("modal").close();
+$("close").onclick = appNav.home;
 async function switchList(button) {
     $("filters").elements.namedItem("明细").value = button.textContent;
     await refresh();
@@ -463,8 +605,9 @@ function filters() {
 async function refresh(params=filters(),file=dataset,saveFile=false) {
     const token = ++sequence;
     busy = true;
-    $("download").disabled = true;
+    $("exportMenu").disabled = true;
     $("status").textContent = "正在读取数据…";
+    $("errorExport").hidden=true;
     try {
         const book = $("source").querySelector("select").value;
         const settings = tableSettings();
@@ -472,10 +615,17 @@ async function refresh(params=filters(),file=dataset,saveFile=false) {
         if (!file && book) params.set("工作簿",book);
         if (saveFile) params.set("文件名",file.name);
         const headers = saveFile ? {"X-Save-Workbook":"1"} : {};
+        headers["X-Check-Rows"]="1";
         const response = await fetch("/compare?"+params,file ? {method:"POST",body:file,headers} : {});
         const text = await response.text();
         if (token!==sequence) return;
-        if (!response.ok) throw Error(text);
+        if (!response.ok) {
+            const result=response.headers.get("Content-Type")?.includes("application/json")
+                ? JSON.parse(text):{message:text,fields:["错误"],rows:[[text]]};
+            $("errorExport").hidden=false;
+            $("errorExport").onclick=()=>downloadExcel("导入校验",{sheets:[{name:"导入错误",fields:result.fields,rows:result.rows}]}).catch(e=>alert(e.message));
+            throw Error(result.message);
+        }
         report.innerHTML = file ? text : new DOMParser().parseFromString(text,"text/html").getElementById("report").innerHTML;
         dataset = saveFile ? null : file;
         mount();
@@ -484,14 +634,15 @@ async function refresh(params=filters(),file=dataset,saveFile=false) {
             const next = filters();
             if (settings !== "{}") next.set("表格",settings);
             next.set("工作簿",$("source").querySelector("select").value);
-            history.replaceState(null,"","/compare?"+next);
+            history.replaceState(history.state,"","/compare?"+next+location.hash);
         }
+        return true;
     } catch (error) {
         if (token===sequence) $("status").textContent = "未更新结果 · "+error.message;
     } finally {
         if (token===sequence) {
             busy=false;
-            $("download").disabled=!svg;
+            $("exportMenu").disabled=false;
         }
     }
 }

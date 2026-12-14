@@ -3,14 +3,16 @@ import json
 from collections import defaultdict
 from html import escape
 
-from ..analytics import split_public
+from ..analytics import fill_resource_blanks, generations, split_public
 from ..config import WEB_DIR
+from ..drilldown import drill_data
 from ..report import build_report
+from ..operations import operations
 from ..schema import DIMS, FIELDS, NAMES
 from .tables import resource_table, table
 
 
-def dashboard(rows, query, upload, books=(), workbook="", demo=False):
+def dashboard(rows, query, upload, books=(), workbook="", demo=False, duplicates=(), context=None):
     def select(name, choices):
         options = "".join(f'<option{" selected" if query.get(name)==v else ""}>{escape(v)}</option>'
                           for v in choices)
@@ -25,10 +27,22 @@ def dashboard(rows, query, upload, books=(), workbook="", demo=False):
     if detail not in NAMES or unit not in ("台", "单"):
         raise ValueError("无效筛选项")
     filters = select("单位", ["台", "单"])
+    missing = [{r[:2] for r in rows if not r[i]} for i in (8,9)]
+    rows = [fill_resource_blanks(row) for row in rows]
+    originals = {row[:2]+row[13:15]: row for row in rows}
     rows = [split_public(row) for row in rows]
     selected = rows
+    projects=["全部","公有云（国内及海外）","预占时长超过30天"]
+    filters += select("专项",projects)
+    if query.get("专项")==projects[1]:
+        from ..schema import PUBLIC
+        selected = [r for r in rows if r[10] in PUBLIC]
+    elif query.get("专项")==projects[2]:
+        from ..operations import days
+        selected = [r for r in rows if (days(r[5]) or 0)>30]
     for name, index in DIMS.items():
-        filters += select(name, ["全部", *sorted({r[index] for r in rows if r[index]})])
+        sort_values = generations if name == "代次" else sorted
+        filters += select(name, ["全部", *sort_values({r[index] for r in rows if r[index]})])
         if query.get(name, "全部") != "全部":
             selected = [r for r in selected if r[index] == query[name]]
     filters += select("分组", DIMS) + select("明细", ["新增预占", *[n for n in NAMES if n != "新增预占"]])
@@ -54,10 +68,20 @@ def dashboard(rows, query, upload, books=(), workbook="", demo=False):
     cutoff = max((row[current_time] for row in rows if row[current_time]), default="")
     period = f"截止至 {cutoff}" if cutoff else "本期时间未填写"
     conditions = [f"{n} {query[n]}" for n in DIMS if query.get(n, "全部") != "全部"]
+    if query.get("专项") in projects[1:]:
+        conditions.insert(0,query["专项"])
     scope = ("按 SN 去重" if not key else "按预占 ID 去重") + "   /   " + ("、".join(conditions) or "全部资源")
+    drill = drill_data(selected, report, key, originals)
+    context=context or {}
+    ops = operations(selected, report, key, drill, missing, duplicates, context.get("thresholds",(30,60,90)))
+    ops["context"]=context
+    ops["dates"] = [max((r[i] for r in rows if r[i]),default="") for i in (16,17)]
+    prior_label = "上期 "+ops["dates"][0] if ops["dates"][0] else "上期时间未提供"
+    period = prior_label+"  |  "+("本期"+period if cutoff else period)
+    ops["demo"] = demo
     if selected:
         from .board import render
-        overview = render(stats, report.panels, report.additions, unit, period, scope)
+        overview = render(stats, report.panels, report.additions, unit, period, scope, ops)
     else:
         overview = "<p>没有匹配记录，请调整筛选条件。</p>"
     options = "".join(f'<option{" selected" if book == workbook else ""}>{escape(book)}</option>'
@@ -79,7 +103,19 @@ def dashboard(rows, query, upload, books=(), workbook="", demo=False):
     tabs = "".join(f'<button type="button" onclick="switchList(this)">{name}</button>'
                    for name in ("新增预占", "本期预占", "转交付", "超期释放"))
     notice = "当前使用示例工作簿，请在汇报前切换业务数据。" if demo else ""
+    excluded = originals.keys() - {r[:2]+r[13:15] for r in selected}
+    drill.update(scope=scope, period=period, ops=ops, clouds=[r[10] for r in selected],
+                 related=[originals[k] for k in excluded],fields=FIELDS)
+    drill["comparison"] = [
+        dict(name="两期对比",fields=[FIELDS[dimension],*NAMES[:2],"净增",*NAMES[2:]],
+             rows=[[*group,a,b,b-a,*rest] for group,(a,b,*rest) in report.grouped]),
+        dict(name="新增预占",fields=["云业务","涉及台数"],rows=report.all_additions),
+        dict(name=detail+"订单",fields=["预占 ID","项目名称","申请人","涉及台数"],rows=orders),
+        dict(name=detail+"明细",fields=FIELDS,rows=detail_rows),
+        dict(name="业务完整透视",fields=["云业务","代次","服务","Flavor","数量（"+unit+"）"],
+             rows=[[name,*path,n] for name,_,items in report.resources for path,n in items])]
     content = f"""
+    <template id="drillData">{escape(json.dumps(drill, ensure_ascii=False))}</template>
     <template id="vector" data-in="{escape(json.dumps(report.incoming_order, ensure_ascii=False))}"
               data-stock="{escape(json.dumps(report.stock_order, ensure_ascii=False))}">{overview}</template>
     <div id="source"><label>Excel 数据源<select name="工作簿">{options}</select></label>

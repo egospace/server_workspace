@@ -1,11 +1,12 @@
 """Two-period membership, deduplication, ranking and cloud grouping."""
+import re
 from collections import defaultdict
 
 from .schema import DIMS, EXITS, NAMES, PUBLIC
 
 
 def split_public(row):
-    if row[10] != "公有云":
+    if "公有云" not in row[10]:
         return row
     region = row[12]
     if region == "国内":
@@ -49,12 +50,31 @@ def classify(rows, key):
     return result
 
 
+NO_MODEL = "暂无机型"
+
+
+def fill_resource_blanks(row):
+    if row[8] and row[9]:
+        return row
+    return (*row[:8], row[8] or NO_MODEL, row[9] or NO_MODEL, *row[10:])
+
+
+def resource_fields(row):
+    return (row[7] or "未填写", *fill_resource_blanks(row)[8:10])
+
+
+def generations(values):
+    def natural(value):
+        return (value != "未填写", tuple(int(s) if i % 2 else s.casefold()
+                                        for i, s in enumerate(re.split(r"(\d+)", value))), value)
+    return sorted(values, key=natural, reverse=True)
+
+
 def resource_groups(rows, key):
     quantities = defaultdict(set)
     for row in rows:
         if exists(row[14]) is True:
-            fields = tuple(row[DIMS[name]] or "未填写" for name in ("代次", "所属服务", "Flavor"))
-            quantities[fields].add(row[key])
+            quantities[resource_fields(row)].add(row[key])
     return quantities
 
 
@@ -74,6 +94,27 @@ def ordered_leaders(ranking, order):
     return leaders + [item for item in ordered if item not in leaders]
 
 
+def resource_order(combinations, order):
+    if not isinstance(order, dict):
+        raise ValueError("无效的分组顺序")
+    ranks = [priority(order.get(name, [])) for name in ("代次", "服务", "Flavor")]
+    generation_rank = priority(generations({fields[0] for fields in combinations}))
+
+    # A single order may span several flavors of the same service.
+    services = defaultdict(set)
+    for fields, ids in combinations.items():
+        services[fields[:2]].update(ids)
+
+    def group_order(fields):
+        result = [ranks[0](fields[0]), generation_rank(fields[0])]
+        if len(fields) >= 2:
+            result.extend((ranks[1](fields[1]), -len(services[fields[:2]]), fields[1]))
+        if len(fields) == 3:
+            result.extend((ranks[2](fields[2]), -len(combinations[fields]), fields[2]))
+        return result
+    return group_order
+
+
 def cloud_view(rows, key, settings):
     """Choose the finest level that fits, or paginate the requested level."""
     if not isinstance(settings, dict):
@@ -81,8 +122,8 @@ def cloud_view(rows, key, settings):
     limit = max(1, min(10, int(settings.get("limit", 10))))
     requested = int(settings.get("depth", 0))
     full = resource_groups(rows, key)
-    complete = [(fields, len(ids)) for fields, ids in sorted(full.items())]
     options = [sorted({fields[i] for fields in full}) for i in range(3)]
+    options[0] = generations(options[0])
     filters = settings.get("include", {})
     if not isinstance(filters, dict):
         raise ValueError("无效的资源筛选条件")
@@ -108,11 +149,8 @@ def cloud_view(rows, key, settings):
         depth -= 1
         groups = aggregate(depth)
     order = settings.get("order", {})
-    if not isinstance(order, dict):
-        raise ValueError("无效的分组顺序")
-    ranks = [priority(order.get(name, [])) for name in ("代次", "服务", "Flavor")]
-    def group_order(fields):
-        return tuple((rank(value), value) for rank, value in zip(ranks, fields))
+    complete = [(fields, len(full[fields])) for fields in sorted(full, key=resource_order(full, order))]
+    group_order = resource_order(filtered, order)
 
     ranking = sorted(groups, key=group_order)
     if settings.get("sort") == "quantity":
@@ -129,4 +167,6 @@ def cloud_view(rows, key, settings):
         "rows": [(fields, len(groups[fields])) for fields in visible],
         "depth": depth, "page": page, "pages": pages, "count": len(groups),
         "covered": len(covered), "full": len(full), "options": options,
+        "covered_ids": covered, "matching_fields": filtered.keys(),
+        "order": order,
     }
